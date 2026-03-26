@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVAT Brush Fix — Standalone Test</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; user-select:none; }
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background:#1a1a1a; height:100vh; overflow:hidden; color:white; }
+        .app { display:flex; height:100vh; }
+
+        /* Sidebar */
+        .sidebar { width:260px; background:#2d2d2d; border-right:1px solid #404040; display:flex; flex-direction:column; overflow-y:auto; }
+        .sidebar-header { padding:16px; border-bottom:1px solid #404040; }
+        .logo { display:flex; align-items:center; gap:10px; }
+        .logo-icon { width:32px; height:32px; background:#007aff; border-radius:8px; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:14px; }
+        .logo-text { font-size:15px; font-weight:600; }
+        .badge { margin-left:auto; font-size:10px; background:#1a3a1a; padding:2px 6px; border-radius:10px; color:#00ff88; border:1px solid #00ff8844; }
+
+        .section { padding:12px 16px; border-bottom:1px solid #404040; }
+        .section-title { font-size:10px; text-transform:uppercase; color:#888; margin-bottom:10px; letter-spacing:0.5px; }
+
+        /* Drop zone */
+        .drop-zone { background:#363636; border:2px dashed #505050; border-radius:8px; padding:18px; text-align:center; cursor:pointer; transition:all 0.2s; }
+        .drop-zone:hover { border-color:#007aff; background:#3a3a3a; }
+        .drop-zone-icon { font-size:28px; margin-bottom:6px; }
+        .drop-zone-text { font-size:12px; color:#ccc; }
+        .drop-zone-sub { font-size:10px; color:#888; margin-top:2px; }
+
+        /* Perf panel */
+        .perf-panel { background:#1e1e1e; border:1px solid #333; border-radius:8px; padding:10px; }
+        .perf-row { display:flex; justify-content:space-between; font-size:11px; margin-bottom:6px; color:#aaa; }
+        .perf-row:last-child { margin-bottom:0; }
+        .pv { color:#00ff88; font-family:monospace; font-size:11px; }
+        .pv.warn { color:#ffaa00; }
+        .pv.bad  { color:#ff4444; }
+
+        /* Fix badges */
+        .fix-badges { display:flex; flex-wrap:wrap; gap:4px; }
+        .fix-badge { font-size:10px; padding:2px 7px; border-radius:10px; font-weight:600; background:#1a3a1a; color:#00ff88; border:1px solid #00ff8844; }
+        .fix-badge.off { background:#3a1a1a; color:#ff8888; border-color:#ff444444; }
+
+        /* Tools */
+        .tool-row { display:flex; gap:6px; }
+        .tool-btn { flex:1; background:#363636; border:1px solid #505050; border-radius:6px; color:white; padding:8px; font-size:13px; cursor:pointer; transition:all 0.1s; }
+        .tool-btn:hover { background:#404040; }
+        .tool-btn.active { background:#007aff; border-color:#007aff; }
+
+        /* Color swatches */
+        .color-row { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }
+        .color-swatch { aspect-ratio:1; border-radius:4px; cursor:pointer; border:2px solid transparent; transition:all 0.1s; }
+        .color-swatch.active { border-color:white; box-shadow:0 0 0 1px #007aff; }
+
+        /* Slider */
+        .slider-row { display:flex; align-items:center; gap:10px; }
+        .slider-label { font-size:11px; color:#aaa; min-width:36px; }
+        .slider-val { font-size:11px; color:#007aff; font-weight:bold; min-width:36px; text-align:right; }
+        input[type=range] { flex:1; height:3px; background:#505050; border-radius:2px; -webkit-appearance:none; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:14px; height:14px; background:#007aff; border-radius:50%; cursor:pointer; }
+
+        /* Opacity toggle */
+        .toggle-row { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:#aaa; }
+        .toggle { width:36px; height:20px; background:#505050; border-radius:10px; cursor:pointer; position:relative; transition:background 0.2s; }
+        .toggle.on { background:#007aff; }
+        .toggle::after { content:''; position:absolute; top:2px; left:2px; width:16px; height:16px; background:white; border-radius:50%; transition:left 0.2s; }
+        .toggle.on::after { left:18px; }
+
+        /* Mode comparison buttons */
+        .mode-btns { display:flex; gap:6px; }
+        .mode-btn { flex:1; padding:7px; border:1px solid #505050; border-radius:6px; background:#363636; color:#aaa; font-size:11px; cursor:pointer; text-align:center; transition:all 0.1s; }
+        .mode-btn:hover { background:#404040; }
+        .mode-btn.active { background:#007aff22; border-color:#007aff; color:#007aff; }
+
+        /* Bottom actions */
+        .actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:12px 16px; border-top:1px solid #404040; margin-top:auto; }
+        .action-btn { padding:8px; border:none; border-radius:6px; font-size:12px; font-weight:500; cursor:pointer; }
+        .action-btn.primary { background:#007aff; color:white; }
+        .action-btn.secondary { background:#363636; color:white; border:1px solid #505050; }
+
+        /* Main */
+        .main { flex:1; display:flex; flex-direction:column; overflow:hidden; }
+        .toolbar { height:44px; background:#2d2d2d; border-bottom:1px solid #404040; display:flex; align-items:center; justify-content:space-between; padding:0 16px; }
+        .info { font-size:12px; color:#ccc; }
+        .zoom-row { display:flex; gap:6px; align-items:center; }
+        .zoom-btn { width:26px; height:26px; background:#363636; border:1px solid #505050; border-radius:4px; color:white; cursor:pointer; font-size:14px; }
+        .zoom-btn:hover { background:#404040; }
+        .zoom-val { min-width:50px; text-align:center; font-size:12px; color:#007aff; font-weight:500; }
+
+        /* Canvas wrapper — CVAT uses CSS scale on Fabric canvas wrapper */
+        .canvas-area { flex:1; overflow:hidden; position:relative; background:#111; }
+        #fabricWrap { position:absolute; top:50%; left:50%; transform-origin:top left; }
+
+        /* Status bar */
+        .status { height:28px; background:#2d2d2d; border-top:1px solid #404040; display:flex; align-items:center; padding:0 14px; gap:20px; font-size:11px; color:#888; }
+        .coord { background:#363636; padding:1px 5px; border-radius:3px; font-family:monospace; }
+    </style>
+</head>
+<body>
+<div class="app">
+
+<!-- ── Sidebar ── -->
+<div class="sidebar">
+    <div class="sidebar-header">
+        <div class="logo">
+            <div class="logo-icon">C</div>
+            <div class="logo-text">CVAT Brush Test</div>
+            <div class="badge">rAF FIX</div>
+        </div>
+    </div>
+
+    <!-- Applied fixes -->
+    <div class="section">
+        <div class="section-title">Applied Fixes (masksHandler.ts)</div>
+        <div class="fix-badges">
+            <span class="fix-badge">renderOnAddRemove: false</span>
+            <span class="fix-badge">dirty flag</span>
+            <span class="fix-badge">rAF loop</span>
+            <span class="fix-badge off">CSS scale (not changed)</span>
+        </div>
+    </div>
+
+    <!-- Mode toggle -->
+    <div class="section">
+        <div class="section-title">Render Mode (compare)</div>
+        <div class="mode-btns">
+            <div class="mode-btn active" id="modeFixed" onclick="setMode('fixed')">✓ rAF Fix<br><span style="font-size:9px;color:#888">60fps cap</span></div>
+            <div class="mode-btn" id="modeOld" onclick="setMode('old')">✗ Old<br><span style="font-size:9px;color:#888">sync render</span></div>
+        </div>
+    </div>
+
+    <!-- Performance -->
+    <div class="section">
+        <div class="section-title">Performance</div>
+        <div class="perf-panel">
+            <div class="perf-row"><span>Mode:</span><span class="pv" id="pvMode">rAF + dirty flag</span></div>
+            <div class="perf-row"><span>FPS:</span><span class="pv" id="pvFps">–</span></div>
+            <div class="perf-row"><span>renderAll() calls/sec:</span><span class="pv" id="pvRenders">0</span></div>
+            <div class="perf-row"><span>mousemove events/sec:</span><span class="pv" id="pvEvents">0</span></div>
+            <div class="perf-row"><span>Skipped renders:</span><span class="pv" id="pvSkipped">0</span></div>
+            <div class="perf-row"><span>Objects on canvas:</span><span class="pv" id="pvObjects">0</span></div>
+            <div class="perf-row"><span>Last renderAll ms:</span><span class="pv" id="pvRenderMs">–</span></div>
+        </div>
+    </div>
+
+    <!-- Drop zone -->
+    <div class="section">
+        <div class="section-title">Background Image (optional)</div>
+        <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+            <div class="drop-zone-icon">📁</div>
+            <div class="drop-zone-text">Drop or click to load</div>
+            <div class="drop-zone-sub">Any image format</div>
+            <input type="file" id="fileInput" accept="image/*" style="display:none">
+        </div>
+    </div>
+
+    <!-- Tools -->
+    <div class="section">
+        <div class="section-title">Tool</div>
+        <div class="tool-row">
+            <button class="tool-btn active" id="btnBrush" onclick="setTool('brush')">✏️ Brush</button>
+            <button class="tool-btn" id="btnErase" onclick="setTool('erase')">⌫ Erase</button>
+            <button class="tool-btn" onclick="clearCanvas()" style="flex:0.6">🗑️</button>
+        </div>
+    </div>
+
+    <!-- Colors -->
+    <div class="section">
+        <div class="section-title">Color</div>
+        <div class="color-row" id="colorRow">
+            <div class="color-swatch active" style="background:#ff4444" onclick="setColor('#ff4444',this)"></div>
+            <div class="color-swatch" style="background:#44ff44" onclick="setColor('#44ff44',this)"></div>
+            <div class="color-swatch" style="background:#4488ff" onclick="setColor('#4488ff',this)"></div>
+            <div class="color-swatch" style="background:#ffff44" onclick="setColor('#ffff44',this)"></div>
+            <div class="color-swatch" style="background:#ff44ff" onclick="setColor('#ff44ff',this)"></div>
+            <div class="color-swatch" style="background:#ffffff" onclick="setColor('#ffffff',this)"></div>
+        </div>
+    </div>
+
+    <!-- Brush size -->
+    <div class="section">
+        <div class="section-title">Brush Size</div>
+        <div class="slider-row">
+            <span class="slider-label">Size</span>
+            <input type="range" id="sizeSlider" min="2" max="80" value="20" oninput="setBrushSize(this.value)">
+            <span class="slider-val" id="sizeVal">20px</span>
+        </div>
+        <div class="slider-row" style="margin-top:10px">
+            <span class="slider-label">Opacity</span>
+            <input type="range" id="opacitySlider" min="10" max="100" value="80" oninput="setOpacity(this.value)">
+            <span class="slider-val" id="opacityVal">80%</span>
+        </div>
+    </div>
+
+    <div class="actions">
+        <button class="action-btn primary" onclick="saveCanvas()">💾 Save PNG</button>
+        <button class="action-btn secondary" onclick="clearCanvas()">Clear</button>
+    </div>
+</div>
+
+<!-- ── Main ── -->
+<div class="main">
+    <div class="toolbar">
+        <div class="info" id="imgInfo">No image — drawing on blank canvas</div>
+        <div class="zoom-row">
+            <button class="zoom-btn" onclick="adjustZoom(0.8)">−</button>
+            <span class="zoom-val" id="zoomDisp">100%</span>
+            <button class="zoom-btn" onclick="adjustZoom(1.25)">+</button>
+            <button class="zoom-btn" onclick="resetZoom()" title="Reset zoom">⤢</button>
+        </div>
+    </div>
+
+    <div class="canvas-area" id="canvasArea">
+        <!-- Fabric wraps its own two canvases inside here -->
+        <div id="fabricWrap">
+            <canvas id="fc"></canvas>
+        </div>
+    </div>
+
+    <div class="status">
+        <span>📍 <span class="coord" id="coords">0, 0</span></span>
+        <span>🔍 <span id="zoomStatus">1.0×</span></span>
+        <span id="modeStatus" style="color:#00ff88">rAF mode active</span>
+        <span style="margin-left:auto;font-size:10px;color:#555">Fabric.js — same engine as CVAT masksHandler.ts</span>
+    </div>
+</div>
+</div>
+
+<script>
+'use strict';
+
+// ─── State ───────────────────────────────────────────────────────────────────
+let fabricCanvas;
+let currentTool  = 'brush';
+let currentColor = '#ff4444';
+let brushSize    = 20;
+let opacity      = 0.8;
+let scale        = 1;
+let isFixed      = true;   // true = rAF mode (fix applied), false = old sync mode
+
+// ─── Perf counters ───────────────────────────────────────────────────────────
+let renderCount  = 0;
+let eventCount   = 0;
+let skippedCount = 0;
+let frameCount   = 0;
+let lastPerfTs   = performance.now();
+let lastRenderMs = 0;
+
+// ─── rAF loop state (mirrors masksHandler.ts) ─────────────────────────────
+let dirty = false;
+let rafId = null;
+
+// ─── Canvas dimensions ────────────────────────────────────────────────────
+const IMG_W = 1200;
+const IMG_H = 800;
+
+// ─── Init ─────────────────────────────────────────────────────────────────
+function init() {
+    fabricCanvas = new fabric.Canvas('fc', {
+        containerClass:    'cvat_masks_canvas_wrapper',
+        fireRightClick:    true,
+        selection:         false,
+        defaultCursor:     'crosshair',
+        // ── FIX: renderOnAddRemove: false ──────────────────────────────────
+        // Mirrors masksHandler.ts — stops Fabric calling renderAll() on every
+        // canvas.add(). Without this, every brush circle/line triggers 2 extra
+        // full redraws on top of the explicit renderAll() call.
+        renderOnAddRemove: false,
+    });
+
+    fabricCanvas.setWidth(IMG_W);
+    fabricCanvas.setHeight(IMG_H);
+
+    // Apply CSS scale (same as CVAT masksHandler.ts line 577)
+    applyScale(1);
+
+    // Draw default grid background
+    drawBackground();
+
+    // Events
+    fabricCanvas.on('mouse:down',  onMouseDown);
+    fabricCanvas.on('mouse:move',  onMouseMove);
+    fabricCanvas.on('mouse:up',    onMouseUp);
+
+    // ── FIX: Start rAF render loop ─────────────────────────────────────────
+    startRenderLoop();
+
+    // Perf stats updater
+    setInterval(updatePerf, 500);
+}
+
+// ─── rAF render loop (exact mirror of startRenderLoop() in masksHandler.ts) ──
+function startRenderLoop() {
+    const loop = () => {
+        frameCount++;
+        if (dirty) {
+            const t0 = performance.now();
+            fabricCanvas.renderAll();
+            lastRenderMs = performance.now() - t0;
+            renderCount++;
+            dirty = false;
+        } else {
+            skippedCount++;
+        }
+        rafId = requestAnimationFrame(loop);
+    };
+    rafId = requestAnimationFrame(loop);
+}
+
+// ─── Old mode: sync renderAll() in every mousemove (no rAF) ──────────────────
+function syncRender() {
+    const t0 = performance.now();
+    fabricCanvas.renderAll();
+    lastRenderMs = performance.now() - t0;
+    renderCount++;
+}
+
+// ─── Drawing state ─────────────────────────────────────────────────────────
+let isDown     = false;
+let lastCircle = null;
+
+function onMouseDown(e) {
+    isDown = true;
+    const p = e.pointer;
+    addBrushMark(p.x, p.y);
+    lastCircle = p;
+}
+
+function onMouseMove(e) {
+    if (!isDown) return;
+    eventCount++;
+
+    const p = e.pointer;
+
+    // Update coords display
+    document.getElementById('coords').textContent =
+        `${Math.round(p.x)}, ${Math.round(p.y)}`;
+
+    // Add brush mark (circle + line to last point — mirrors masksHandler.ts)
+    addBrushMark(p.x, p.y, lastCircle);
+    lastCircle = p;
+
+    if (isFixed) {
+        // ── FIX: set dirty flag only — rAF loop renders at 60fps ──────────
+        dirty = true;
+    } else {
+        // OLD behaviour: synchronous renderAll() on every mousemove event
+        syncRender();
+    }
+}
+
+function onMouseUp() {
+    isDown = true;
+    isDown = false;
+    lastCircle = null;
+}
+
+// ─── Add brush shape (mirrors masksHandler.ts circle + line pattern) ─────────
+function addBrushMark(x, y, prev) {
+    const r    = brushSize / 2;
+    const col  = currentTool === 'erase' ? '#1a1a1a' : currentColor;
+    const op   = currentTool === 'erase' ? 1 : opacity;
+
+    const circle = new fabric.Circle({
+        left:          x - r,
+        top:           y - r,
+        radius:        r,
+        fill:          col,
+        opacity:       op,
+        selectable:    false,
+        evented:       false,
+        strokeWidth:   0,
+    });
+    fabricCanvas.add(circle);
+
+    if (prev) {
+        const line = new fabric.Line([prev.x, prev.y, x, y], {
+            stroke:        col,
+            strokeWidth:   brushSize,
+            opacity:       op,
+            selectable:    false,
+            evented:       false,
+            strokeLineCap: 'round',
+        });
+        fabricCanvas.add(line);
+    }
+
+    // Update object count display
+    document.getElementById('pvObjects').textContent =
+        fabricCanvas.getObjects().length;
+}
+
+// ─── Background grid ──────────────────────────────────────────────────────
+function drawBackground() {
+    const bg = new fabric.Rect({
+        left:       0, top:        0,
+        width:      IMG_W, height: IMG_H,
+        fill:       '#222',
+        selectable: false, evented: false,
+    });
+    fabricCanvas.add(bg);
+
+    // Grid lines
+    for (let x = 0; x <= IMG_W; x += 100) {
+        fabricCanvas.add(new fabric.Line([x, 0, x, IMG_H], {
+            stroke: '#333', strokeWidth: 1, selectable: false, evented: false,
+        }));
+    }
+    for (let y = 0; y <= IMG_H; y += 100) {
+        fabricCanvas.add(new fabric.Line([0, y, IMG_W, y], {
+            stroke: '#333', strokeWidth: 1, selectable: false, evented: false,
+        }));
+    }
+
+    // Label
+    fabricCanvas.add(new fabric.Text('Draw here — brush performance test', {
+        left: IMG_W/2, top: IMG_H/2,
+        originX: 'center', originY: 'center',
+        fill: '#444', fontSize: 18, selectable: false, evented: false,
+    }));
+
+    dirty = true;
+}
+
+// ─── Load image ───────────────────────────────────────────────────────────
+document.getElementById('fileInput').addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    fabric.Image.fromURL(url, img => {
+        fabricCanvas.clear();
+        const scaleW = IMG_W / img.width;
+        const scaleH = IMG_H / img.height;
+        const s = Math.min(scaleW, scaleH);
+        img.set({ left:0, top:0, scaleX:s, scaleY:s, selectable:false, evented:false });
+        fabricCanvas.add(img);
+        dirty = true;
+        document.getElementById('imgInfo').textContent =
+            `${file.name}  (${img.width}×${img.height})`;
+    });
+});
+
+const dz = document.getElementById('dropZone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.style.borderColor='#007aff'; });
+dz.addEventListener('dragleave', () => { dz.style.borderColor='#505050'; });
+dz.addEventListener('drop', e => {
+    e.preventDefault();
+    dz.style.borderColor='#505050';
+    const file = e.dataTransfer.files[0];
+    if (file) {
+        const inp = document.getElementById('fileInput');
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        inp.files = dt.files;
+        inp.dispatchEvent(new Event('change'));
+    }
+});
+
+// ─── Zoom (CSS scale — same as CVAT masksHandler.ts) ─────────────────────
+function applyScale(s) {
+    scale = Math.min(10, Math.max(0.1, s));
+    const wrap = document.getElementById('fabricWrap');
+    // CVAT uses: topCanvas.style.transform = `scale(${scale})`
+    // We mirror that exactly — this is what Fix 3 in the doc would change,
+    // but it's NOT changed here (same as our masksHandler.ts implementation).
+    wrap.style.transform = `scale(${scale}) translate(-50%, -50%)`;
+    document.getElementById('zoomDisp').textContent = Math.round(scale * 100) + '%';
+    document.getElementById('zoomStatus').textContent = scale.toFixed(2) + '×';
+}
+
+function adjustZoom(factor) { applyScale(scale * factor); }
+function resetZoom() { applyScale(1); }
+
+// ─── Mode switch ──────────────────────────────────────────────────────────
+function setMode(mode) {
+    isFixed = (mode === 'fixed');
+
+    document.getElementById('modeFixed').classList.toggle('active', isFixed);
+    document.getElementById('modeOld').classList.toggle('active', !isFixed);
+
+    // When switching TO fixed mode, start rAF loop
+    if (isFixed) {
+        if (!rafId) startRenderLoop();
+        fabricCanvas.renderOnAddRemove = false;
+        document.getElementById('pvMode').textContent = 'rAF + dirty flag';
+        document.getElementById('modeStatus').style.color = '#00ff88';
+        document.getElementById('modeStatus').textContent = 'rAF mode active';
+    } else {
+        // Old mode: cancel rAF, re-enable auto render
+        if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+        fabricCanvas.renderOnAddRemove = true;
+        document.getElementById('pvMode').textContent = 'sync (old behaviour)';
+        document.getElementById('modeStatus').style.color = '#ff8844';
+        document.getElementById('modeStatus').textContent = 'Sync mode (old — expect lag)';
+    }
+
+    renderCount = eventCount = skippedCount = 0;
+}
+
+// ─── Tool / color / size controls ────────────────────────────────────────
+function setTool(t) {
+    currentTool = t;
+    document.getElementById('btnBrush').classList.toggle('active', t === 'brush');
+    document.getElementById('btnErase').classList.toggle('active', t === 'erase');
+}
+
+function setColor(c, el) {
+    currentColor = c;
+    document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active'));
+    if (el) el.classList.add('active');
+}
+
+function setBrushSize(v) {
+    brushSize = parseInt(v);
+    document.getElementById('sizeVal').textContent = v + 'px';
+}
+
+function setOpacity(v) {
+    opacity = parseInt(v) / 100;
+    document.getElementById('opacityVal').textContent = v + '%';
+}
+
+function clearCanvas() {
+    fabricCanvas.clear();
+    drawBackground();
+    skippedCount = renderCount = eventCount = 0;
+}
+
+function saveCanvas() {
+    const url = fabricCanvas.toDataURL({ format: 'png', multiplier: 1 });
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'cvat_brush_test.png';
+    a.click();
+}
+
+// ─── Perf stats update ────────────────────────────────────────────────────
+function updatePerf() {
+    const now = performance.now();
+    const dt  = (now - lastPerfTs) / 1000;
+    lastPerfTs = now;
+
+    const fps = (frameCount / dt).toFixed(0);
+    frameCount = 0;
+
+    const rps = (renderCount / dt).toFixed(0);
+    const eps = (eventCount / dt).toFixed(0);
+    renderCount = eventCount = 0;
+
+    document.getElementById('pvFps').textContent = fps + ' fps';
+    document.getElementById('pvFps').className =
+        'pv' + (fps >= 55 ? '' : fps >= 30 ? ' warn' : ' bad');
+
+    document.getElementById('pvRenders').textContent = rps + '/sec';
+    document.getElementById('pvRenders').className =
+        'pv' + (rps <= 65 ? '' : rps <= 120 ? ' warn' : ' bad');
+
+    document.getElementById('pvEvents').textContent = eps + '/sec';
+    document.getElementById('pvSkipped').textContent = skippedCount;
+    document.getElementById('pvRenderMs').textContent =
+        lastRenderMs > 0 ? lastRenderMs.toFixed(2) + ' ms' : '–';
+    document.getElementById('pvRenderMs').className =
+        'pv' + (lastRenderMs < 8 ? '' : lastRenderMs < 16 ? ' warn' : ' bad');
+}
+
+init();
+</script>
+</body>
+</html>
